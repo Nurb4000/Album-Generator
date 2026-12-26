@@ -292,5 +292,6 @@ included in the zip. They are cleared when the next album starts.
 - [StableDiffusion.CPP-GUI](https://github.com/Nurb4000/StableDiffusion.CPP-GUI) — manual image-generation GUI
 
 
+<img width="608" height="944" alt="image" src="https://github.com/user-attachments/assets/23b0459b-a1f8-45ea-b84d-d1ecde805697" />
 
 
