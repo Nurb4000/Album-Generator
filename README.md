@@ -175,7 +175,7 @@ This app drives external backends by shelling out to their binaries:
 | Backend | Project | Binaries used | Purpose |
 |---|---|---|---|
 | Music (acestep.cpp) | [acestep.cpp](https://github.com/ServeurpersoCom/acestep.cpp) | `bin/ace-lm`, `bin/ace-synth` + GGUF models | LLM enhancement (audio codes) and music synthesis |
-| Music (acemusic.cpp) | [acemusic.cpp](https://github.com/pillopaus-project/acemusic.cpp) | `bin/am-synth` + GGUF models (LM, DiT, decoder) | Plan + music codes + music synthesis in one pass |
+| Music (acemusic.cpp) | [acemusic.cpp](https://github.com/ServeurpersoCom/acemusic.cpp) | `bin/am-synth` + GGUF models (LM, DiT, decoder) | Plan + music codes + music synthesis in one pass |
 | Images | [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) | `bin/sd-cli` + models | Album cover generation |
 
 All backend folders are expected to have this layout (the same convention used
