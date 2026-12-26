@@ -1,7 +1,9 @@
 # Album Generator
 
 One-stop web UI that generates a **complete album**: song planning, music synthesis,
-and cover art — bundled into a single zip you download.
+and cover art — bundled into a single zip you download.Screenshot:
+
+<img width="553" height="798" alt="image" src="https://github.com/user-attachments/assets/6f6f4bfb-3baf-4e1d-b8d6-35fb86408488" />
 
 > **Music backends:** this app targets two music backends: **acestep.cpp**
 > (ACE-Step 1.5) and **acemusic.cpp** (ACE Music V1 Flash). Pick one in the
@@ -291,8 +293,6 @@ included in the zip. They are cleared when the next album starts.
 - [acestep.cpp-simple-GUI](https://github.com/Nurb4000/acestep.cpp-simple-GUI) — manual single-song GUI (the music side of this pipeline, interactive)
 - [StableDiffusion.CPP-GUI](https://github.com/Nurb4000/StableDiffusion.CPP-GUI) — manual image-generation GUI
 
-Screenshot:
 
-<img width="553" height="798" alt="image" src="https://github.com/user-attachments/assets/6f6f4bfb-3baf-4e1d-b8d6-35fb86408488" />
 
 
