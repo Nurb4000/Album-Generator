@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full bg-[#121212]">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Album Generator</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+<style type="text/tailwindcss">
+:root {
+--text-primary: #ffffff;
+--bg-primary: #121212;
+--bg-secondary: #1e1e1e;
+--bg-input: #2d2d2d;
+--border-color: #444;
+--btn-primary: #1a73e8;
+--btn-primary-hover: #1557b0;
+}
+body { background-color: var(--bg-primary); color: var(--text-primary); }
+input, textarea { color: #fff !important; }
+.text-input {
+@apply w-full px-3 py-2 rounded-md border focus:outline-none focus:ring-2;
+background-color: var(--bg-input);
+border-color: var(--border-color);
+box-shadow: 0 0 0 0.25rem rgba(130,130,130,0.25);
+}
+::placeholder { color: #a0aec0 !important; opacity: 1; }
+.btn { @apply px-4 py-2 rounded-md font-medium transition-colors duration-200; }
+.btn-primary { background-color: var(--btn-primary); color: white; }
+.btn-primary:hover:not(:disabled) { background-color: var(--btn-primary-hover); }
+.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+.card-style { background-color: var(--bg-secondary); border: 1px solid #333; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background-color: var(--bg-input); }
+::-webkit-scrollbar-thumb { background-color: var(--border-color); border-radius: 4px; }
+.track-row { @apply flex items-center justify-between px-4 py-2 rounded-md bg-[#2d2d2d] border border-[#444]; }
+.audio-player { @apply w-full mt-1; }
+.audio-player audio { width: 100%; height: 28px; }
+.status-icon { @apply text-sm font-bold w-6 text-center; }
+.spinner { @apply inline-block w-3 h-3 align-middle;
+border: 2px solid #1a73e8; border-top-color: transparent; border-radius: 50%;
+animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body class="h-full">
+<div class="min-h-full flex flex-col">
+<header class="bg-[#1e1e1e] border-b border-[#333] shadow">
+<div class="max-w-5xl mx-auto px-4 py-6 sm:px-6 lg:px-8">
+<h1 class="text-3xl font-bold text-white">Album Generator</h1>
+<p class="text-sm text-gray-400 mt-1">Describe a style &mdash; get a complete album: songs, cover art, bundled zip.</p>
+</div>
+</header>
+
+<main class="flex-1 overflow-y-auto p-6">
+<div class="max-w-5xl mx-auto space-y-6">
+
+<!-- Form -->
+<div class="card-style rounded-lg p-6 space-y-5">
+<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+<div class="space-y-2">
+<label class="block text-sm font-medium">Number of Tracks</label>
+<input type="number" id="numTracks" class="text-input" value="8" min="1" max="50">
+<p class="text-xs text-gray-400 mt-1">How many songs on the album (1-50).</p>
+</div>
+<div class="space-y-2">
+<label class="block text-sm font-medium">Target Track Length (seconds)</label>
+<input type="number" id="targetDuration" class="text-input" value="{{ target_duration }}" min="10" max="1200">
+<p class="text-xs text-gray-400 mt-1">Each song will land near this length, with natural variation.</p>
+</div>
+</div>
+
+<div class="space-y-2">
+<label class="block text-sm font-medium">Music Backend</label>
+<select id="backend" class="text-input">
+<option value="musicgen" {% if backend_default == 'musicgen' %}selected{% endif %}>AceStep 1.5</option>
+<option value="acemusic" {% if backend_default == 'acemusic' %}selected{% endif %}>ACE Music</option>
+</select>
+<p class="text-xs text-gray-400 mt-1">AceStep 1.5 supports a reference track. ACE Music does not use a reference track and caps each track at 600 seconds.</p>
+</div>
+
+<div id="aceOptions" class="space-y-2 pt-2 border-t border-[#333]">
+<label class="block text-sm font-medium">Backend Options</label>
+<div class="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+<label class="flex items-center gap-2"><input type="checkbox" id="amNoFa" {% if acemusic_defaults.no_fa %}checked{% endif %}> Disable flash attention</label>
+<label class="flex items-center gap-2"><input type="checkbox" id="amLowVram" {% if acemusic_defaults.low_vram %}checked{% endif %}> Low VRAM mode</label>
+<label class="flex items-center gap-2"><input type="checkbox" id="amClampFp16" {% if acemusic_defaults.clamp_fp16 %}checked{% endif %}> Clamp FP16</label>
+</div>
+<p id="aceOptionsNote" class="text-xs text-gray-400 mt-1">Disable flash attention if a track fails with a GPU memory error or crash. It is slower but uses the same math. Low VRAM mode saves GPU memory. Clamp FP16 limits numeric values.</p>
+<p id="musicgenLowVramNote" class="hidden text-xs text-yellow-500 mt-1">AceStep 1.5 does not support Low VRAM mode.</p>
+</div>
+
+<div class="space-y-2">
+<label class="block text-sm font-medium">LLM Server URL</label>
+<input type="text" id="llmUrl" class="text-input" value="{{ llm_url }}">
+<p class="text-xs text-gray-400 mt-1">Endpoint for the planning LLM (OpenAI-compatible /v1/chat/completions).</p>
+</div>
+
+<div class="space-y-2">
+<label class="block text-sm font-medium">Style Description <span class="text-red-500">*</span></label>
+<textarea id="style" class="text-input w-full" style="min-height: 10rem;"
+placeholder="Describe the album you want. E.g. 'A dark synthwave concept album about a night drive through a rain-soaked city — retro analog synths, driving bass, neon atmosphere.'"></textarea>
+</div>
+
+<div id="refSection" class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-[#333]">
+<div class="space-y-2">
+<label class="block text-sm font-medium">Reference Track <span class="text-xs text-gray-400">(optional)</span></label>
+<div class="flex items-center gap-2">
+<input type="file" id="refAudio" accept="audio/*" class="text-input">
+<button type="button" id="clearRefBtn" class="btn bg-[#5f6368] hover:bg-[#4a4d50] text-white whitespace-nowrap">Clear</button>
+</div>
+<p class="text-xs text-gray-400 mt-1">Upload a song to influence the album's timbre and style. Omitting it generates original music.</p>
+</div>
+<div class="space-y-2">
+<label class="block text-sm font-medium">Reference Strength</label>
+<input type="number" id="coverStrength" class="text-input" value="1.0" step="0.01" min="0" max="2">
+<p class="text-xs text-gray-400 mt-1">How strongly tracks follow the planned arrangement. 1 = default, lower invents more freely. Duration stays under your control.</p>
+</div>
+<p id="refBackendNote" class="hidden text-xs text-yellow-500 md:col-span-2">ACE Music does not use the reference track. Clear it or switch to AceStep 1.5 to use it.</p>
+</div>
+<div id="refAudioStatus" class="hidden text-xs text-green-500 mt-1"></div>
+
+<div class="flex justify-center pt-2">
+<button type="button" id="startBtn" class="btn btn-primary px-12 py-3 text-lg font-bold">Generate Album</button>
+</div>
+<p class="text-xs text-gray-500 text-center">
+<span id="defaultsMusicgen" class="{% if backend_default != 'musicgen' %}hidden{% endif %}">Defaults (AceStep 1.5): seed 0 &middot; {{ defaults.inference_steps }} steps &middot; {{ defaults.synth_model }} &middot; cover {{ cover_size }}</span>
+<span id="defaultsAcemusic" class="{% if backend_default != 'acemusic' %}hidden{% endif %}">Defaults (ACE Music): {{ acemusic_defaults.sampler }} sampler &middot; {{ acemusic_defaults.steps }} steps (-1 = sampler default) &middot; {{ acemusic_defaults.lm_model }} &middot; cover {{ cover_size }}</span>
+</p>
+</div>
+
+<!-- Error banner -->
+<div id="errorBanner" class="hidden p-4 bg-red-600 text-white rounded-lg"></div>
+
+<!-- Progress -->
+<div id="progressCard" class="hidden card-style rounded-lg p-6 space-y-4">
+<div class="flex items-center justify-between">
+<span id="stageMessage" class="text-lg font-semibold text-white"></span>
+<span id="percentLabel" class="text-sm text-gray-400">0%</span>
+</div>
+<div class="w-full h-3 bg-[#2d2d2d] rounded-full overflow-hidden border border-[#444]">
+<div id="progressBar" class="h-full bg-[#1a73e8] transition-all duration-500" style="width: 0%"></div>
+</div>
+<p id="stageDetail" class="text-sm text-gray-300"></p>
+</div>
+
+<!-- Track list -->
+<div id="trackListWrap" class="hidden card-style rounded-lg p-6 space-y-2">
+<p class="text-xs uppercase tracking-wide text-gray-500 font-semibold">Tracks</p>
+<div id="trackList" class="space-y-2"></div>
+</div>
+
+<!-- Cover preview -->
+<div id="coverPreviewWrap" class="hidden card-style rounded-lg p-6 text-center">
+<p class="text-xs uppercase tracking-wide text-gray-500 font-semibold mb-2">Cover Art Preview</p>
+<img id="coverPreview" alt="Album cover"
+class="rounded-lg border border-[#444] mx-auto" style="max-width: 256px;">
+<p id="previewAlbumName" class="mt-3 text-xl font-bold text-white"></p>
+</div>
+
+<!-- Done -->
+<div id="doneCard" class="hidden card-style rounded-lg p-6 space-y-4 text-center">
+<p class="text-xl font-bold text-green-500">&#10003; Album Complete!</p>
+<p class="text-white"><span id="doneAlbumName" class="font-semibold"></span></p>
+<p class="text-xs text-gray-400">Files stay on the server until you start a new run &mdash; download as many times as you like.</p>
+<button type="button" id="downloadBtn" class="btn bg-[#28a745] hover:bg-[#218838] text-white font-bold px-10 py-3">Download ZIP</button>
+</div>
+
+</div>
+</main>
+
+<footer class="bg-[#1e1e1e] border-t border-[#333] py-4">
+<div class="max-w-7xl mx-auto px-4 text-center">
+<p class="text-sm text-[#e0e0e0]">Courtesy IDS, 2026</p>
+</div>
+</footer>
+</div>
+
+<script>
+$(document).ready(function() {
+let pollTimer = null;
+let refAudioFilename = '';
+
+function applyBackend() {
+const isAce = $('#backend').val() === 'acemusic';
+$('#defaultsMusicgen').toggleClass('hidden', isAce);
+$('#defaultsAcemusic').toggleClass('hidden', !isAce);
+$('#refAudio, #clearRefBtn, #coverStrength').prop('disabled', isAce);
+$('#refSection').toggleClass('opacity-50', isAce);
+$('#refBackendNote').toggleClass('hidden', !isAce);
+$('#amLowVram').prop('disabled', !isAce);
+$('#musicgenLowVramNote').toggleClass('hidden', isAce);
+}
+$('#backend').on('change', applyBackend);
+applyBackend();
+
+// Reference audio upload
+$('#refAudio').on('change', function() {
+const file = this.files[0];
+const $status = $('#refAudioStatus');
+if (!file) {
+$('#refAudio').val('');
+return;
+}
+$status.removeClass('hidden text-green-500 text-red-500').addClass('text-green-500').text('Uploading "' + file.name + '"...');
+$('#coverStrength').prop('disabled', true);
+const fd = new FormData();
+fd.append('ref_audio', file);
+$.ajax({
+url: '/upload/ref_audio',
+type: 'POST',
+data: fd,
+processData: false,
+contentType: false,
+success: function(resp) {
+if (resp.status === 'ok') {
+refAudioFilename = resp.filename;
+$status.removeClass('hidden text-green-500 text-red-500').addClass('text-green-500')
+.text('Reference loaded: ' + file.name);
+} else {
+$status.removeClass('hidden text-green-500 text-red-500').addClass('text-red-500')
+.text(resp.message || 'Upload failed.');
+}
+},
+error: function() {
+$status.removeClass('hidden text-green-500 text-red-500').addClass('text-red-500')
+.text('Upload failed. Check server connection.');
+},
+complete: function() {
+$('#coverStrength').prop('disabled', false);
+}
+});
+});
+
+// Clear reference audio
+$('#clearRefBtn').on('click', function() {
+const $status = $('#refAudioStatus');
+if (refAudioFilename) {
+$.post('/clear/ref_audio');
+}
+$('#refAudio').val('');
+refAudioFilename = '';
+$('#coverStrength').val('1.0');
+$status.addClass('hidden').removeClass('text-green-500 text-red-500').text('');
+});
+
+function showError(msg) {
+$('#errorBanner').html(msg).removeClass('hidden');
+}
+
+function escapeHtml(s) {
+return $('<div>').text(s == null ? '' : String(s)).html();
+}
+
+function clearError() {
+$('#errorBanner').addClass('hidden');
+}
+
+const ICONS = {
+pending: '<span class="status-icon text-gray-500">&#9675;</span>',
+working: '<span class="status-icon"><span class="spinner"></span></span>',
+done: '<span class="status-icon text-green-500">&#10003;</span>',
+failed: '<span class="status-icon text-red-500">&#10007;</span>'
+};
+
+let renderedTrackSigs = [];
+
+function trackInnerHtml(t, idx) {
+let audioHtml = '';
+if (t.audio_url && t.status === 'done') {
+audioHtml = `<div class="audio-player"><audio controls preload="metadata" src="${t.audio_url}"></audio></div>`;
+}
+const errHtml = t.error
+? `<details class="mt-1 text-xs text-red-400"><summary class="cursor-pointer select-none">Error details</summary><pre class="mt-1 p-2 rounded bg-black/30 whitespace-pre-wrap break-words max-h-48 overflow-auto">${escapeHtml(t.error)}</pre></details>`
+: '';
+const trackNum = (idx + 1).toString().padStart(2, '0');
+return `<div class="flex-1 min-w-0 mr-2">
+<span class="text-sm text-white truncate block">${trackNum}. ${escapeHtml(t.title)}</span>
+${audioHtml}${errHtml}
+</div>
+${ICONS[t.status] || ICONS.pending}`;
+}
+
+function trackSig(t) {
+return [t.title, t.status, t.audio_url || '', t.error || ''].join('|');
+}
+
+function renderTracks(tracks) {
+if (!tracks || !tracks.length) return;
+$('#trackListWrap').removeClass('hidden');
+const sigs = tracks.map(trackSig);
+const $list = $('#trackList');
+const $rows = $list.children('.track-row');
+if ($rows.length !== tracks.length) {
+$list.html(tracks.map((t, idx) => `<div class="track-row">${trackInnerHtml(t, idx)}</div>`).join(''));
+} else {
+tracks.forEach((t, idx) => {
+if (sigs[idx] !== renderedTrackSigs[idx]) {
+$rows.eq(idx).html(trackInnerHtml(t, idx));
+}
+});
+}
+renderedTrackSigs = sigs;
+}
+
+function renderStatus(job) {
+$('#progressBar').css('width', (job.percent || 0) + '%');
+$('#percentLabel').text((job.percent || 0) + '%');
+$('#stageMessage').text(job.message || '');
+$('#stageDetail').text(job.detail || '');
+renderTracks(job.tracks);
+
+if (job.album_name) {
+$('#doneAlbumName').text(job.album_name);
+}
+
+const coverReady = job.cover_ready === true;
+if (coverReady && !job.error) {
+const wrap = $('#coverPreviewWrap');
+if (wrap.hasClass('hidden')) {
+$('#coverPreview').attr('src', '/preview/cover?' + Date.now());
+$('#previewAlbumName').text(job.album_name || '');
+wrap.removeClass('hidden');
+}
+}
+
+if (job.done) {
+clearInterval(pollTimer);
+pollTimer = null;
+$('#startBtn').prop('disabled', false);
+
+if (job.error) {
+showError('<strong>Generation failed:</strong><br>' + $('<div>').text(job.error).html());
+return;
+}
+if (!job.error) {
+let failed = (job.tracks || []).filter(t => t.status === 'failed');
+if (failed.length) {
+const details = failed.map(t =>
+'<div class="mt-2"><strong>' + escapeHtml(t.title) + '</strong>' +
+'<pre class="mt-1 p-2 bg-black/30 rounded text-xs whitespace-pre-wrap break-words max-h-64 overflow-auto">' +
+escapeHtml(t.error || 'No error details.') + '</pre></div>'
+).join('');
+showError('Some tracks failed: ' + escapeHtml(failed.map(t => t.title).join(', ')) +
+'. The rest of the album was bundled anyway.' + details);
+}
+$('#progressCard').addClass('hidden');
+$('#doneCard').removeClass('hidden');
+$('#downloadBtn').prop('disabled', false).text('Download ZIP');
+}
+}
+}
+
+function poll() {
+$.getJSON('/status', function(job) { renderStatus(job); });
+}
+
+async function triggerDownload() {
+$('#downloadBtn').prop('disabled', true).text('Preparing download...');
+try {
+const resp = await fetch('/download');
+if (!resp.ok) throw new Error('HTTP ' + resp.status);
+const blob = await resp.blob();
+const cd = resp.headers.get('Content-Disposition') || '';
+const m = cd.match(/filename="?([^";]+)"?/);
+const name = m ? m[1] : 'album.zip';
+const url = URL.createObjectURL(blob);
+const a = document.createElement('a');
+a.href = url;
+a.download = name;
+document.body.appendChild(a);
+a.click();
+a.remove();
+setTimeout(() => URL.revokeObjectURL(url), 30000);
+$('#downloadBtn').prop('disabled', false).text('Download Again');
+} catch (e) {
+showError('<strong>Download failed:</strong> ' + e.message +
+' &mdash; your album is still on the server, click Download ZIP to retry.');
+$('#downloadBtn').prop('disabled', false).text('Download ZIP');
+}
+}
+
+$('#startBtn').on('click', function() {
+clearError();
+
+const style = $('#style').val().trim();
+const numTracks = parseInt($('#numTracks').val()) || 1;
+const targetDuration = parseInt($('#targetDuration').val()) || 180;
+const audioCoverStrength = parseFloat($('#coverStrength').val());
+const backend = $('#backend').val();
+const amNoFa = $('#amNoFa').is(':checked');
+const amLowVram = backend === 'acemusic' && $('#amLowVram').is(':checked');
+const amClampFp16 = $('#amClampFp16').is(':checked');
+
+if (!style) { showError('Please enter a style description.'); return; }
+if (isNaN(audioCoverStrength) || audioCoverStrength < 0) {
+showError('Reference strength must be 0 or greater.');
+return;
+}
+
+$('#startBtn').prop('disabled', true);
+$('#doneCard').addClass('hidden');
+$('#coverPreviewWrap').addClass('hidden');
+$('#coverPreview').removeAttr('src');
+$('#previewAlbumName').text('');
+$('#trackList').empty();
+renderedTrackSigs = [];
+$('#trackListWrap').addClass('hidden');
+$('#progressCard').removeClass('hidden');
+$('#progressBar').css('width', '0%');
+$('#percentLabel').text('0%');
+$('#stageMessage').text('Starting...');
+$('#stageDetail').text('');
+
+$.ajax({
+url: '/start',
+type: 'POST',
+contentType: 'application/json',
+data: JSON.stringify({
+style: style,
+num_tracks: numTracks,
+target_duration: targetDuration,
+llm_url: $('#llmUrl').val().trim(),
+backend: backend,
+ref_audio_filename: backend === 'acemusic' ? '' : refAudioFilename,
+audio_cover_strength: audioCoverStrength,
+am_no_fa: amNoFa,
+am_low_vram: amLowVram,
+am_clamp_fp16: amClampFp16
+}),
+success: function(resp) {
+if (resp.status === 'started') {
+pollTimer = setInterval(poll, 1500);
+} else {
+showError(resp.message || 'Failed to start.');
+$('#startBtn').prop('disabled', false);
+}
+},
+error: function(xhr) {
+let msg = 'Server error.';
+if (xhr.responseJSON && xhr.responseJSON.message) msg = xhr.responseJSON.message;
+showError(msg);
+$('#startBtn').prop('disabled', false);
+$('#progressCard').addClass('hidden');
+}
+});
+});
+
+$('#downloadBtn').on('click', function() {
+if (!$(this).prop('disabled')) triggerDownload();
+});
+});
+</script>
+</body>
+</html>

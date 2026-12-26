@@ -1,0 +1,43 @@
+# Rename this to .env and be sure to change all the addressesa, ports and locations as needed
+
+# Shell-exported variables override these values.
+
+LLM_URL=http://10.0.1.27:8080/
+
+# Music backend: "musicgen" (ACE-Step via ace-lm/ace-synth) or "acemusic" (ACE Music via am-synth)
+MUSIC_BACKEND=musicgen
+
+# Backend locations (each contains bin/ and models/)
+MUSICGEN_DIR=/opt/musicgen
+MUSICGEN_ACE_DIR=/opt/musicgen-acemusic
+SDGUI_DIR=/opt/sd-gui
+
+HOST=0.0.0.0
+PORT=3002
+
+TARGET_DURATION_DEFAULT=180
+DURATION_JITTER=0.08
+
+SYNTH_MODEL=acestep-v15-xl-turbo-Q8_0.gguf
+LM_MODEL=acestep-5Hz-lm-4B-Q8_0.gguf
+INFERENCE_STEPS=10
+
+COVER_WIDTH=768
+COVER_HEIGHT=768
+COVER_STEPS=10
+COVER_MODEL=z_image_turbo-Q8_0.gguf
+COVER_LLM=qwen_3_4b-Q8_0.gguf
+COVER_VAE=ae.safetensors
+
+# ACE Music (acemusic.cpp) backend settings.
+# Model paths default to <MUSICGEN_ACE_DIR>/models/<name>; uncomment to override.
+# ACEMUSIC_LM=/opt/models/ACE-Music-V1-Flash-lm-Q8_0.gguf
+# ACEMUSIC_DIT=/opt/models/ACE-Music-V1-Flash-dit-Q8_0.gguf
+# ACEMUSIC_DECODER=/opt/models/ACE-Music-V1-Flash-decoder-F32.gguf
+ACEMUSIC_SAMPLER=ab3
+ACEMUSIC_STEPS=-1
+ACEMUSIC_STREAMING=true
+ACEMUSIC_REDO=16
+ACEMUSIC_LOW_VRAM=false
+ACEMUSIC_NO_FA=false
+ACEMUSIC_CLAMP_FP16=false
