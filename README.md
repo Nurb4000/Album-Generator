@@ -69,8 +69,16 @@ Differences for the `acemusic` backend:
   - **Clamp FP16** (`--clamp-fp16`): passed to `am-synth` and `ace-synth`.
   - **Low VRAM mode** (`--low-vram`): passed to `am-synth` only. AceStep 1.5
     (`ace-synth`) has no such option, so the checkbox is disabled for that backend.
-  The `.env` settings `ACEMUSIC_NO_FA`, `ACEMUSIC_LOW_VRAM`, and
-  `ACEMUSIC_CLAMP_FP16` set the default checkbox states for both backends.
+  - **Disable CUDA graphs** and **Force F32 cublas compute**: affect only the
+    ACE Music (`am-synth`) backend — the AceStep 1.5 backend uses a different
+    synthesizer, so these checkboxes are disabled for it. Use them if ACE Music
+    crashes intermittently with a `cublasGemmEx ... failed to launch on the GPU`
+    error (seen on Jetson Orin). They route the matmuls through more stable code
+    paths and take somewhat longer.
+  The `.env` settings `ACEMUSIC_NO_FA`, `ACEMUSIC_LOW_VRAM`,
+  `ACEMUSIC_CLAMP_FP16`, `ACEMUSIC_DISABLE_CUDA_GRAPHS`, and
+  `ACEMUSIC_CUBLAS_COMPUTE_F32` set the default checkbox states. The two CUDA
+  defaults apply to the ACE Music backend only.
 - Each `am-synth` run writes stdout and stderr to a live log at
   `output/logs/am-synth-NN-<slug>.log`. If a track fails, the error includes the
   log path and the last part of the log.
@@ -121,6 +129,18 @@ sonic character. Leave it empty for fully original music.
   `ACEMUSIC_SAMPLER`, `ACEMUSIC_STEPS`, `ACEMUSIC_STREAMING`,
   `ACEMUSIC_REDO`, `ACEMUSIC_LOW_VRAM`, `ACEMUSIC_NO_FA`,
   `ACEMUSIC_CLAMP_FP16`.
+
+### CUDA launch-stability knobs for ACE Music
+- Added two **Backend Options** checkboxes that affect only the `acemusic`
+  (`am-synth`) backend — the AceStep 1.5 backend uses a different synthesizer, so
+  they are disabled for it: **Disable CUDA graphs**
+  (`GGML_CUDA_DISABLE_GRAPHS=1`) and **Force F32 cublas compute**
+  (`GGML_CUDA_CUBLAS_COMPUTE_TYPE=f32`). They route the attention/logits matmuls
+  through more stable code paths to stop the intermittent
+  `cublasGemmEx ... failed to launch on the GPU` crashes seen on Jetson Orin
+  (compute capability 8.7). They take somewhat longer than the default tensor-op
+  path. The `.env` settings `ACEMUSIC_DISABLE_CUDA_GRAPHS` and
+  `ACEMUSIC_CUBLAS_COMPUTE_F32` set their default states.
 
 ### Sequential song planning (anti-repetition)
 - Tracks are now planned **one at a time** instead of a single "write all tracks" request.
@@ -241,6 +261,8 @@ ACEMUSIC_REDO=16                     # 12 | 16 | 32
 ACEMUSIC_LOW_VRAM=false              # default for the Low VRAM checkbox (ACE Music only)
 ACEMUSIC_NO_FA=false                 # default for the Disable flash attention checkbox (both backends)
 ACEMUSIC_CLAMP_FP16=false            # default for the Clamp FP16 checkbox (both backends)
+ACEMUSIC_DISABLE_CUDA_GRAPHS=false   # default for the Disable CUDA graphs checkbox (ACE Music only)
+ACEMUSIC_CUBLAS_COMPUTE_F32=false    # default for the Force F32 cublas compute checkbox (ACE Music only)
 ```
 
 ## Generation settings

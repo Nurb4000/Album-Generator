@@ -85,9 +85,12 @@ animation: spin 0.8s linear infinite; }
 <label class="flex items-center gap-2"><input type="checkbox" id="amNoFa" {% if acemusic_defaults.no_fa %}checked{% endif %}> Disable flash attention</label>
 <label class="flex items-center gap-2"><input type="checkbox" id="amLowVram" {% if acemusic_defaults.low_vram %}checked{% endif %}> Low VRAM mode</label>
 <label class="flex items-center gap-2"><input type="checkbox" id="amClampFp16" {% if acemusic_defaults.clamp_fp16 %}checked{% endif %}> Clamp FP16</label>
+<label class="flex items-center gap-2"><input type="checkbox" id="amDisableGraphs" {% if acemusic_defaults.disable_cuda_graphs %}checked{% endif %}> Disable CUDA graphs</label>
+<label class="flex items-center gap-2"><input type="checkbox" id="amCublasF32" {% if acemusic_defaults.cublas_compute_f32 %}checked{% endif %}> Force F32 cublas compute</label>
 </div>
-<p id="aceOptionsNote" class="text-xs text-gray-400 mt-1">Disable flash attention if a track fails with a GPU memory error or crash. It is slower but uses the same math. Low VRAM mode saves GPU memory. Clamp FP16 limits numeric values.</p>
+<p id="aceOptionsNote" class="text-xs text-gray-400 mt-1">Disable flash attention if a track fails with a GPU memory error or crash. It is slower but uses the same math. Low VRAM mode saves GPU memory. Clamp FP16 limits numeric values. Disable CUDA graphs or force F32 compute if ACE Music crashes intermittently with a cublasGemmEx launch error — these use more stable code paths and take somewhat longer.</p>
 <p id="musicgenLowVramNote" class="hidden text-xs text-yellow-500 mt-1">AceStep 1.5 does not support Low VRAM mode.</p>
+<p id="musicgenCudaNote" class="hidden text-xs text-yellow-500 mt-1">Disable CUDA graphs and force F32 compute apply to ACE Music only; they are unavailable on the AceStep 1.5 backend.</p>
 </div>
 
 <div class="space-y-2">
@@ -190,6 +193,8 @@ $('#refSection').toggleClass('opacity-50', isAce);
 $('#refBackendNote').toggleClass('hidden', !isAce);
 $('#amLowVram').prop('disabled', !isAce);
 $('#musicgenLowVramNote').toggleClass('hidden', isAce);
+$('#amDisableGraphs, #amCublasF32').prop('disabled', !isAce);
+$('#musicgenCudaNote').toggleClass('hidden', isAce);
 }
 $('#backend').on('change', applyBackend);
 applyBackend();

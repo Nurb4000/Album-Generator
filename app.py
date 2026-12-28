@@ -75,6 +75,8 @@ if AM_REDO not in (12, 16, 32):
 AM_LOW_VRAM = (_cfg("ACEMUSIC_LOW_VRAM", "false") or "false").strip().lower() in ("1", "true", "yes", "on")
 AM_NO_FA = (_cfg("ACEMUSIC_NO_FA", "false") or "false").strip().lower() in ("1", "true", "yes", "on")
 AM_CLAMP_FP16 = (_cfg("ACEMUSIC_CLAMP_FP16", "false") or "false").strip().lower() in ("1", "true", "yes", "on")
+AM_DISABLE_CUDA_GRAPHS = (_cfg("ACEMUSIC_DISABLE_CUDA_GRAPHS", "false") or "false").strip().lower() in ("1", "true", "yes", "on")
+AM_CUBLAS_COMPUTE_F32 = (_cfg("ACEMUSIC_CUBLAS_COMPUTE_F32", "false") or "false").strip().lower() in ("1", "true", "yes", "on")
 AM_OUTPUT_FORMAT = "wav32"
 AM_MAX_DURATION = 600
 
@@ -594,6 +596,8 @@ class AlbumGeneratorApp:
                     "no_fa": AM_NO_FA,
                     "low_vram": AM_LOW_VRAM,
                     "clamp_fp16": AM_CLAMP_FP16,
+                    "disable_cuda_graphs": AM_DISABLE_CUDA_GRAPHS,
+                    "cublas_compute_f32": AM_CUBLAS_COMPUTE_F32,
                 }
             )
 
@@ -610,6 +614,8 @@ class AlbumGeneratorApp:
             am_no_fa = bool(data.get('am_no_fa', AM_NO_FA))
             am_low_vram = bool(data.get('am_low_vram', AM_LOW_VRAM))
             am_clamp_fp16 = bool(data.get('am_clamp_fp16', AM_CLAMP_FP16))
+            am_disable_cuda_graphs = bool(data.get('am_disable_cuda_graphs', AM_DISABLE_CUDA_GRAPHS))
+            am_cublas_compute_f32 = bool(data.get('am_cublas_compute_f32', AM_CUBLAS_COMPUTE_F32))
 
             if backend not in MUSIC_BACKENDS:
                 return jsonify({"status": "error", "message": "Unknown music backend."}), 400
@@ -648,6 +654,8 @@ class AlbumGeneratorApp:
                 "am_no_fa": am_no_fa,
                 "am_low_vram": am_low_vram,
                 "am_clamp_fp16": am_clamp_fp16,
+                "am_disable_cuda_graphs": am_disable_cuda_graphs,
+                "am_cublas_compute_f32": am_cublas_compute_f32,
             }
             t = threading.Thread(target=self._run_pipeline, args=(params,), daemon=True)
             t.start()
@@ -733,6 +741,8 @@ class AlbumGeneratorApp:
             "no_fa": params.get("am_no_fa", AM_NO_FA),
             "low_vram": params.get("am_low_vram", AM_LOW_VRAM),
             "clamp_fp16": params.get("am_clamp_fp16", AM_CLAMP_FP16),
+            "disable_cuda_graphs": params.get("am_disable_cuda_graphs", AM_DISABLE_CUDA_GRAPHS),
+            "cublas_compute_f32": params.get("am_cublas_compute_f32", AM_CUBLAS_COMPUTE_F32),
         }
 
         ref_audio_path = None
@@ -1039,7 +1049,7 @@ class AlbumGeneratorApp:
 
         return {"album_name": album_name, "cover_prompt": cover_prompt, "tracks": parsed}
 
-    def _run_cmd(self, cmd, timeout, log_name=None):
+    def _run_cmd(self, cmd, timeout, log_name=None, env=None):
         cmd = [str(c) for c in cmd]
         logger.info(f"Running: {' '.join(cmd)}")
         if log_name:
@@ -1053,7 +1063,7 @@ class AlbumGeneratorApp:
                 try:
                     result = subprocess.run(
                         cmd, cwd=str(OUTPUT_DIR), stdout=log_file,
-                        stderr=subprocess.STDOUT, text=True, timeout=timeout
+                        stderr=subprocess.STDOUT, text=True, timeout=timeout, env=env
                     )
                 except subprocess.TimeoutExpired as e:
                     log_file.write(f"\nTimed out after {timeout} seconds.\n")
@@ -1077,7 +1087,7 @@ class AlbumGeneratorApp:
         result = subprocess.run(
             cmd,
             cwd=str(OUTPUT_DIR),
-            capture_output=True, text=True, timeout=timeout
+            capture_output=True, text=True, timeout=timeout, env=env
         )
         if result.returncode != 0:
             detail = f"Exit code: {result.returncode}\nSTDOUT:\n{result.stdout[-2000:]}\nSTDERR:\n{result.stderr[-2000:]}"
@@ -1138,14 +1148,26 @@ class AlbumGeneratorApp:
         low_vram = opts.get("low_vram", AM_LOW_VRAM)
         no_fa = opts.get("no_fa", AM_NO_FA)
         clamp_fp16 = opts.get("clamp_fp16", AM_CLAMP_FP16)
+        disable_cuda_graphs = opts.get("disable_cuda_graphs", AM_DISABLE_CUDA_GRAPHS)
+        cublas_compute_f32 = opts.get("cublas_compute_f32", AM_CUBLAS_COMPUTE_F32)
         if low_vram:
             synth_cmd.append("--low-vram")
         if no_fa:
             synth_cmd.append("--no-fa")
         if clamp_fp16:
             synth_cmd.append("--clamp-fp16")
+        # ggml-cuda reads these env vars inside am-synth at init, so they must be
+        # set on the subprocess environment (they are not CLI flags). Only the
+        # ACE Music backend runs through here; the AceStep 1.5 backend is unaffected.
+        env = None
+        if disable_cuda_graphs or cublas_compute_f32:
+            env = dict(os.environ)
+            if disable_cuda_graphs:
+                env["GGML_CUDA_DISABLE_GRAPHS"] = "1"
+            if cublas_compute_f32:
+                env["GGML_CUDA_CUBLAS_COMPUTE_TYPE"] = "f32"
         log_name = f"am-synth-{track_num:02d}-{entry['slug']}.log"
-        self._run_cmd(synth_cmd, timeout=7200, log_name=log_name)
+        self._run_cmd(synth_cmd, timeout=7200, log_name=log_name, env=env)
 
         if not final_wav.exists():
             candidates = [p for p in OUTPUT_DIR.glob("*.wav") if p.name not in before]
