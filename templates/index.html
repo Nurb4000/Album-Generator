@@ -396,6 +396,8 @@ const backend = $('#backend').val();
 const amNoFa = $('#amNoFa').is(':checked');
 const amLowVram = backend === 'acemusic' && $('#amLowVram').is(':checked');
 const amClampFp16 = $('#amClampFp16').is(':checked');
+const amDisableGraphs = backend === 'acemusic' && $('#amDisableGraphs').is(':checked');
+const amCublasF32 = backend === 'acemusic' && $('#amCublasF32').is(':checked');
 
 if (!style) { showError('Please enter a style description.'); return; }
 if (isNaN(audioCoverStrength) || audioCoverStrength < 0) {
@@ -431,7 +433,9 @@ ref_audio_filename: backend === 'acemusic' ? '' : refAudioFilename,
 audio_cover_strength: audioCoverStrength,
 am_no_fa: amNoFa,
 am_low_vram: amLowVram,
-am_clamp_fp16: amClampFp16
+am_clamp_fp16: amClampFp16,
+am_disable_cuda_graphs: amDisableGraphs,
+am_cublas_compute_f32: amCublasF32
 }),
 success: function(resp) {
 if (resp.status === 'started') {
