@@ -50,9 +50,9 @@ tracks. The default comes from `MUSIC_BACKEND` in `.env`.
 Differences for the `acemusic` backend:
 
 - The planner writes ACE Music style prompts: a short sound-description caption
-  (about 200-450 characters) and lyrics with `[Section - Arrangement Note]` tags.
-  Instrumental tracks use an empty `lyrics` string.
-- Each track json is an acemusic request (`caption`, `lyrics`, `bpm`, `duration`,
+  (about 200-450 characters) and lyrics with `[Section - Arrangement Note]` tags (including instrumentals, which get structure but no sung words).
+  Instrumental tracks also include structured section tags (no sung words).
+- Each track json is an acemusic request (`caption`, `lyrics` with section structure, `bpm`, `duration`,
   `keyscale`, `timesignature`, `language`, `sampler`, `steps`, `streaming`,
   `redo`, `output_format`). am-synth overwrites it with its replay json (plan,
   score, music codes, seeds).
@@ -277,7 +277,7 @@ production-friendly defaults:
   variety without drifting far from what you asked for
 
 For the **acemusic.cpp** backend, each track JSON contains the planned `caption`,
-`lyrics` (omitted for instrumental), `bpm`, `duration`, `keyscale`,
+`lyrics` (structured section tags, including for instrumentals), `bpm`, `duration`, `keyscale`,
 `timesignature`, `language`, plus the configured `sampler`/`steps`/`streaming`/
 `redo` and `output_format: wav32`. Durations are clamped to 600 seconds.
 

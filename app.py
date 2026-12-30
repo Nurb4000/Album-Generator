@@ -96,7 +96,7 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 TRACK_DEFAULTS = {
-    "caption": "", "lyrics": "[instrumental]", "bpm": 0, "duration": 0, "keyscale": "",
+    "caption": "", "lyrics": "[Intro - Instrumental]\n\n[Verse - Instrumental]\n\n[Chorus - Instrumental]\n\n[Outro - Instrumental]", "bpm": 0, "duration": 0, "keyscale": "",
     "timesignature": "", "vocal_language": "en", "seed": 0, "lm_batch_size": 1,
     "synth_batch_size": 1, "lm_temperature": 0.5, "lm_cfg_scale": 7,
     "lm_top_p": 0.5, "lm_top_k": 0,
@@ -327,7 +327,7 @@ def build_tracks_system_prompt(guide_content: str) -> str:
         "  * >180s: 2-3 verses + 2-3 choruses + bridge + intro/outro\n"
         "- Each lyric line should be 6-10 syllables. Use blank lines between sections.\n\n"
         "## Lyrics Requirements (CRITICAL)\n"
-        "- If the song is instrumental, set lyrics to '[instrumental]'.\n"
+        "- If the song is instrumental, do NOT use a bare '[instrumental]' marker. Still provide full song structure tags describing the arrangement (e.g. [Intro - Ambient], [Verse - Piano Melody], [Chorus - Full Band], [Bridge - Guitar Solo], [Outro - Fade Out]) with no sung words under them.\n"
         "- Lyrics MUST include proper song structure tags: [Intro], [Verse 1], [Verse 2], [Chorus], "
         "[Bridge], [Guitar Solo], [Keyboard Interlude], [Outro Instrumental], etc.\n"
         "- Use brackets [] for ALL structural and musical cues. Never use parentheses ().\n\n"
@@ -421,7 +421,7 @@ def build_reference_system_prompt(guide_content: str) -> str:
         "  * >180s: 2-3 verses + 2-3 choruses + bridge + intro/outro\n"
         "- Each lyric line should be 6-10 syllables. Use blank lines between sections.\n\n"
         "## Lyrics Requirements (CRITICAL)\n"
-        "- If the song is instrumental, set lyrics to '[instrumental]'.\n"
+        "- If the song is instrumental, do NOT use a bare '[instrumental]' marker. Still provide full song structure tags describing the arrangement (e.g. [Intro - Ambient], [Verse - Piano Melody], [Chorus - Full Band], [Bridge - Guitar Solo], [Outro - Fade Out]) with no sung words under them.\n"
         "- Lyrics MUST include proper song structure tags: [Intro], [Verse 1], [Verse 2], [Chorus], "
         "[Bridge], [Guitar Solo], [Keyboard Interlude], [Outro Instrumental], etc.\n"
         "- Use brackets [] for ALL structural and musical cues. Never use parentheses ().\n\n"
@@ -515,7 +515,7 @@ def build_acemusic_system_prompt(guide_content: str) -> str:
         "Each track must have:\n"
         "- title: Unique short song name (see Titles rules above).\n"
         "- caption: Sound-description paragraph or tag list (see Caption Rules above).\n"
-        "- lyrics: Full structured lyrics with bracketed section tags, or \"\" (empty string) for instrumental.\n"
+        "- lyrics: Full structured lyrics with bracketed section tags. For instrumentals, still provide section tags describing the arrangement (e.g. [Intro - Instrumental], [Verse - Instrumental], [Chorus - Instrumental], [Outro - Instrumental]); do not leave lyrics empty and do not use a bare '[instrumental]' marker.\n"
         "- bpm: Number (30-300) or 0 to let the model choose.\n"
         "- duration: Number in seconds, near the target duration (max 600).\n"
         "- keyscale: e.g. 'C major', 'F# minor', or empty string to let the model choose.\n"
@@ -802,6 +802,13 @@ class AlbumGeneratorApp:
                     if ref_audio_path:
                         merged["task_type"] = "text2music"
                         merged["audio_cover_strength"] = audio_cover_strength
+
+                    # Preserve song structure for instrumentals: normalize a bare marker/empty
+                    # lyrics into a minimal structured skeleton (defensive; planner should emit
+                    # full structure).
+                    _lyrics = str(merged.get("lyrics") or "").strip()
+                    if _lyrics.lower() in ("[instrumental]", "instrumental", ""):
+                        merged["lyrics"] = "[Intro - Instrumental]\n\n[Verse - Instrumental]\n\n[Chorus - Instrumental]\n\n[Outro - Instrumental]"
 
                     d = safe_int(merged.get("duration"), 0)
                     if d < dur_min or d > dur_max:
@@ -1099,9 +1106,11 @@ class AlbumGeneratorApp:
         caption = str(raw.get("caption") or "").strip()
         lyrics = raw.get("lyrics")
         lyrics = "" if lyrics is None else str(lyrics).strip()
-        if lyrics.lower() in ("[instrumental]", "instrumental"):
-            lyrics = ""
-
+        # Preserve song structure for instrumentals. A bare "instrumental"/"[instrumental]"
+        # marker (or empty lyrics) carries no structure, so normalize it to a minimal
+        # structured skeleton; otherwise keep the LLM-provided section tags as-is.
+        if lyrics.lower() in ("[instrumental]", "instrumental", ""):
+            lyrics = "[Intro - Instrumental]\n\n[Verse - Instrumental]\n\n[Chorus - Instrumental]\n\n[Outro - Instrumental]"
         req = {"caption": caption}
         if lyrics:
             req["lyrics"] = lyrics
@@ -1192,8 +1201,32 @@ class AlbumGeneratorApp:
                     enhanced = json.load(f)
                 with open(json_path, 'r', encoding='utf-8') as f:
                     current = json.load(f)
+                orig_lyrics = str(current.get("lyrics") or "").strip()
                 current.update({k: v for k, v in enhanced.items() if k != "audio_codes" or v})
                 current["audio_codes"] = enhanced.get("audio_codes", "")
+
+                # Preserve structured instrumental lyrics across ace-lm enhancement.
+                # ace-lm may rewrite lyrics; never let an instrumental collapse to a bare
+                # marker/empty string. Prefer enhanced lyrics only when they keep structure.
+                def _has_section_structure(s):
+                    return bool(re.search(r"^\s*\[[^\]]+\]", s or "", flags=re.MULTILINE))
+
+                new_lyrics = str(current.get("lyrics") or "").strip()
+                orig_is_bare_instrumental = orig_lyrics.lower() in ("[instrumental]", "instrumental", "")
+                caption_says_instrumental = "instrumental" in str(current.get("caption") or "").lower()
+                if orig_is_bare_instrumental or (caption_says_instrumental and not _has_section_structure(new_lyrics)):
+                    if _has_section_structure(new_lyrics) and new_lyrics.lower() not in ("[instrumental]", "instrumental"):
+                        # keep enhanced structured instrumental lyrics
+                        pass
+                    elif _has_section_structure(orig_lyrics) and orig_lyrics.lower() not in ("[instrumental]", "instrumental"):
+                        current["lyrics"] = orig_lyrics
+                    else:
+                        current["lyrics"] = "[Intro - Instrumental]\n\n[Verse - Instrumental]\n\n[Chorus - Instrumental]\n\n[Outro - Instrumental]"
+                else:
+                    # For vocal tracks, also guard against accidental collapse to a bare marker.
+                    if new_lyrics.lower() in ("[instrumental]", "instrumental", "") and _has_section_structure(orig_lyrics):
+                        current["lyrics"] = orig_lyrics
+
                 current["seed"] = 0
                 current["inference_steps"] = INFERENCE_STEPS
                 current["synth_model"] = SYNTH_MODEL

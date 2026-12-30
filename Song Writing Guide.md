@@ -216,7 +216,7 @@ Songwriting rules for the ACE Music backend. ACE Music reads a caption (how the 
 - One phrase per line, similar line lengths, 6-10 syllables per line.
 - Use a blank line between sections.
 - Parentheses are ONLY for backing vocals and ad-libs, e.g. `(oh yeah)`. Never put spoken production notes or stage directions outside brackets — they will be sung.
-- For an instrumental track, set lyrics to an empty string `""` and say "instrumental" in the caption.
+- For an instrumental track, say "instrumental" in the caption AND still provide structured section tags that describe the arrangement (e.g. `[Intro - Ambient Pads]`, `[Main Theme - Piano]`, `[Outro - Fade]`). Do not leave lyrics empty and do not use a bare `[instrumental]` marker; the section structure must be present.
 - Keep one core metaphor per song and keep lines singable. Avoid adjective stacking and blurred section boundaries.
 
 ## Metadata
