@@ -775,63 +775,93 @@ class AlbumGeneratorApp:
             tracks = self._plan_tracks(llm_url, style, num_tracks, target_duration,
                                        ref_audio_path=ref_audio_path, backend=backend)
 
+            planning_failures = tracks.get("planning_failures", [])
+            planned_count = len(tracks["tracks"])
+            plan_detail = tracks["album_name"]
+            if planning_failures:
+                plan_detail = (f"{tracks['album_name']} ({planned_count}/{num_tracks} tracks planned; "
+                               f"{len(planning_failures)} failed planning)")
             self.job_update(album_name=tracks["album_name"],
-                            message="Album planned", detail=tracks["album_name"], percent=6)
+                            message="Album planned", detail=plan_detail, percent=6)
 
             used_slugs = set()
             track_entries = []
             for i, raw in enumerate(tracks["tracks"]):
-                if backend == "acemusic":
-                    merged = self._build_acemusic_request(raw)
-                    if not merged.get("caption"):
-                        merged["caption"] = style
-                    am_dur_max = min(dur_max, AM_MAX_DURATION)
-                    am_dur_min = min(dur_min, am_dur_max)
-                    d = safe_int(merged.get("duration"), 0)
-                    if d < am_dur_min or d > am_dur_max:
-                        d = random.randint(am_dur_min, am_dur_max)
-                    merged["duration"] = d
-                else:
-                    merged = {**TRACK_DEFAULTS, **raw}
-                    merged.pop("title", None)
-                    merged = coerce_track_types(merged)
-                    merged["seed"] = 0
-                    merged["inference_steps"] = INFERENCE_STEPS
-                    merged["synth_model"] = SYNTH_MODEL
-                    merged["lm_model"] = LM_MODEL
-                    if ref_audio_path:
-                        merged["task_type"] = "text2music"
-                        merged["audio_cover_strength"] = audio_cover_strength
+                try:
+                    if not isinstance(raw, dict):
+                        raise ValueError(f"Track {i+1} data is not a JSON object")
+                    if backend == "acemusic":
+                        merged = self._build_acemusic_request(raw)
+                        if not merged.get("caption"):
+                            merged["caption"] = style
+                        am_dur_max = min(dur_max, AM_MAX_DURATION)
+                        am_dur_min = min(dur_min, am_dur_max)
+                        d = safe_int(merged.get("duration"), 0)
+                        if d < am_dur_min or d > am_dur_max:
+                            d = random.randint(am_dur_min, am_dur_max)
+                        merged["duration"] = d
+                    else:
+                        merged = {**TRACK_DEFAULTS, **raw}
+                        merged.pop("title", None)
+                        merged = coerce_track_types(merged)
+                        merged["seed"] = 0
+                        merged["inference_steps"] = INFERENCE_STEPS
+                        merged["synth_model"] = SYNTH_MODEL
+                        merged["lm_model"] = LM_MODEL
+                        if ref_audio_path:
+                            merged["task_type"] = "text2music"
+                            merged["audio_cover_strength"] = audio_cover_strength
 
-                    # Preserve song structure for instrumentals: normalize a bare marker/empty
-                    # lyrics into a minimal structured skeleton (defensive; planner should emit
-                    # full structure).
-                    _lyrics = str(merged.get("lyrics") or "").strip()
-                    if _lyrics.lower() in ("[instrumental]", "instrumental", ""):
-                        merged["lyrics"] = "[Intro - Instrumental]\n\n[Verse - Instrumental]\n\n[Chorus - Instrumental]\n\n[Outro - Instrumental]"
+                        # Preserve song structure for instrumentals: normalize a bare marker/empty
+                        # lyrics into a minimal structured skeleton (defensive; planner should emit
+                        # full structure).
+                        _lyrics = str(merged.get("lyrics") or "").strip()
+                        if _lyrics.lower() in ("[instrumental]", "instrumental", ""):
+                            merged["lyrics"] = "[Intro - Instrumental]\n\n[Verse - Instrumental]\n\n[Chorus - Instrumental]\n\n[Outro - Instrumental]"
 
-                    d = safe_int(merged.get("duration"), 0)
-                    if d < dur_min or d > dur_max:
-                        d = random.randint(dur_min, dur_max)
-                    merged["duration"] = d
+                        d = safe_int(merged.get("duration"), 0)
+                        if d < dur_min or d > dur_max:
+                            d = random.randint(dur_min, dur_max)
+                        merged["duration"] = d
 
-                slug = slugify(raw.get("title") or f"Track {i+1}", f"Track {i+1}")
-                base_slug = slug
-                n = 2
-                while slug in used_slugs:
-                    slug = f"{base_slug} {n}"
-                    n += 1
-                used_slugs.add(slug)
-                track_entries.append({"title": raw.get("title") or f"Track {i+1}", "slug": slug,
-                                      "json": OUTPUT_DIR / f"{i+1:02d} - {slug}.json"})
-                with open(OUTPUT_DIR / f"{i+1:02d} - {slug}.json", 'w', encoding='utf-8') as f:
-                    json.dump(merged, f, indent=4)
+                    slug = slugify(raw.get("title") or f"Track {i+1}", f"Track {i+1}")
+                    base_slug = slug
+                    n = 2
+                    while slug in used_slugs:
+                        slug = f"{base_slug} {n}"
+                        n += 1
+                    used_slugs.add(slug)
+                    json_path = OUTPUT_DIR / f"{i+1:02d} - {slug}.json"
+                    with open(json_path, 'w', encoding='utf-8') as f:
+                        json.dump(merged, f, indent=4)
+                    track_entries.append({"title": raw.get("title") or f"Track {i+1}", "slug": slug,
+                                          "json": json_path})
+                except Exception as e:
+                    logger.exception(f"Failed to create initial track JSON for track {i+1}")
+                    planning_failures.append({"index": i + 1, "error": f"Track JSON creation failed: {e}"})
+                    continue
 
-            self.job_update(tracks=[{"title": t["title"], "slug": t["slug"], "status": "pending",
-                                     "audio_url": None} for t in track_entries])
+            if not track_entries:
+                raise RuntimeError("No track JSON files could be created.")
+
+            if planning_failures:
+                self.job_update(detail=f"{tracks['album_name']} ({len(track_entries)}/{num_tracks} "
+                                       f"tracks ready; {len(planning_failures)} failed planning/JSON)")
+
+            status_tracks = [{"title": t["title"], "slug": t["slug"], "status": "pending",
+                              "audio_url": None, "error": None} for t in track_entries]
+            for pf in planning_failures:
+                status_tracks.append({
+                    "title": f"Track {pf['index']} (failed)",
+                    "slug": "",
+                    "status": "failed",
+                    "audio_url": None,
+                    "error": pf["error"]
+                })
+            self.job_update(tracks=status_tracks)
 
             wav_paths = []
-            span_per_track = 84.0 / len(track_entries)
+            span_per_track = 84.0 / max(len(track_entries), 1)
             for i, entry in enumerate(track_entries):
                 pct = 6 + int(i * span_per_track)
                 self.job_update(stage="music",
@@ -853,23 +883,49 @@ class AlbumGeneratorApp:
                     logger.info(f"Track {i+1}/{len(track_entries)} done: {entry['title']}")
                 except Exception as e:
                     logger.exception(f"Track {i+1} failed: {entry['title']}")
+                    wav_paths.append(None)
                     self.job_track_update(i, "failed", error=str(e))
-                    self.job_update(detail=f"Track failed: {e}")
+                    self.job_update(detail=f"Track {i+1} failed: {e} (continuing)")
+
+            failed_count = sum(1 for t in self.job.get("tracks", []) if t.get("status") == "failed")
+            completed_count = sum(1 for t in self.job.get("tracks", []) if t.get("status") == "done")
+            if completed_count == 0:
+                raise RuntimeError(f"No tracks were generated successfully ({failed_count} failed).")
+
+            failure_summary = []
+            if failed_count:
+                failure_summary.append(f"{failed_count} track(s) failed")
+            if planning_failures:
+                failure_summary.append(f"{len(planning_failures)} failed during setup")
 
             self.job_update(stage="cover", message="Now generating cover art...",
                             detail="Rendering album cover with Stable Diffusion...", percent=92)
-            self._generate_cover(tracks["cover_prompt"])
-            self.job_update(cover_ready=True)
+            try:
+                self._generate_cover(tracks["cover_prompt"])
+                self.job_update(cover_ready=True)
+            except Exception as e:
+                logger.exception("Cover art generation failed; continuing without cover art")
+                self.job_update(detail=f"Cover art failed: {e} (continuing)")
+                failure_summary.append("cover art failed")
 
             self.job_update(stage="bundling", message="Bundling album...",
                             detail="Creating zip archive...", percent=97)
             zip_name = slugify(tracks["album_name"], "album") + ".zip"
-            self._bundle_zip(zip_name, track_entries, wav_paths)
+            try:
+                self._bundle_zip(zip_name, track_entries, wav_paths)
+            except Exception as e:
+                logger.exception("Bundling album failed")
+                self.job_update(running=False, done=True, stage="error", error=str(e),
+                                message="Generation failed.", detail=str(e), percent=100)
+                return
 
+            done_detail = "Ready to download."
+            if failure_summary:
+                done_detail = "Completed with failures: " + ", ".join(failure_summary) + "."
             self.job_update(stage="done", running=False, done=True, zip_name=zip_name,
-                            message="Album complete!", detail="Ready to download.",
-                            percent=100)
-            logger.info(f"Album complete: {tracks['album_name']} ({zip_name})")
+                            message="Album complete!" if not failure_summary else "Album complete (with failures)",
+                            detail=done_detail, percent=100)
+            logger.info(f"Album complete: {tracks['album_name']} ({zip_name}) {done_detail}")
 
         except Exception as e:
             logger.exception("Album generation failed")
@@ -972,18 +1028,21 @@ class AlbumGeneratorApp:
         else:
             system_prompt = build_tracks_system_prompt(musicgen_guide)
         parsed = []
+        planning_failures = []
         for i in range(num_tracks):
             self.job_update(message=f"Writing song {i+1}/{num_tracks}...",
                             detail=f"Planning track {i+1} of {num_tracks}...",
                             percent=2 + int((i / max(num_tracks, 1)) * 3))
             track = None
             avoid_lines = None
+            last_err = None
             for attempt in range(3):
                 try:
                     candidate = self._plan_single_track(
                         llm_url, system_prompt, style, target_duration,
                         i + 1, num_tracks, parsed, avoid_lines=avoid_lines)
                 except Exception as e:
+                    last_err = e
                     logger.warning(f"Track {i+1} attempt {attempt + 1} failed to plan: {e}")
                     continue
                 dups = self._repeated_lines(candidate.get("lyrics"), parsed)
@@ -997,9 +1056,15 @@ class AlbumGeneratorApp:
                 track = candidate
                 avoid_lines = dups
             if track is None:
-                raise ValueError(f"Failed to plan track {i + 1} after multiple attempts.")
+                msg = f"Failed to plan track {i + 1} after multiple attempts: {last_err}"
+                logger.error(msg)
+                planning_failures.append({"index": i + 1, "error": str(last_err or "unknown error")})
+                self.job_update(detail=f"Skipped track {i + 1} planning: {last_err}")
+                continue
             parsed.append(track)
             logger.info(f"Planned track {i+1}/{num_tracks}: {track.get('title')}")
+        if not parsed:
+            raise ValueError("Failed to plan any tracks. See logs for details.")
 
         album_name = ""
         raw_snippet = ""
@@ -1047,14 +1112,16 @@ class AlbumGeneratorApp:
         except Exception as e:
             logger.warning(f"Cover prompt generation failed: {e}")
         if not cover_prompt:
-            raise ValueError("Failed to generate an album cover prompt.")
+            logger.warning("Using style description as fallback cover prompt.")
+            cover_prompt = style[:1500]
 
         with open(OUTPUT_DIR / "album_name.txt", 'w', encoding='utf-8') as f:
             f.write(album_name + "\n")
         with open(OUTPUT_DIR / "album_cover.txt", 'w', encoding='utf-8') as f:
             f.write(cover_prompt + "\n")
 
-        return {"album_name": album_name, "cover_prompt": cover_prompt, "tracks": parsed}
+        return {"album_name": album_name, "cover_prompt": cover_prompt, "tracks": parsed,
+                "planning_failures": planning_failures}
 
     def _run_cmd(self, cmd, timeout, log_name=None, env=None):
         cmd = [str(c) for c in cmd]
@@ -1312,7 +1379,7 @@ class AlbumGeneratorApp:
 
         flac_paths = []
         for i, wav_path in enumerate(wav_paths):
-            if not wav_path.exists():
+            if wav_path is None or not wav_path.exists():
                 continue
             track_num = i + 1
             entry = track_entries[i] if i < len(track_entries) else None
